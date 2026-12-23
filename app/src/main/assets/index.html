@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>NoPop Gem Sweep</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;
+    background:linear-gradient(180deg,#0d3b4c 0%,#12586b 45%,#1b7a72 100%);
+    font-family:-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;
+    -webkit-touch-callout:none;color:#12303c}
+  #game{position:fixed;inset:0}
+  .gemfield{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+  .gemfield span{position:absolute;opacity:.16;animation:tw 3.4s ease-in-out infinite}
+  @keyframes tw{0%,100%{transform:scale(.8) rotate(-6deg);opacity:.10}50%{transform:scale(1.15) rotate(6deg);opacity:.24}}
+
+  /* ---------- corner HUD (small, dimmed, never mid-screen) ---------- */
+  .hud{position:absolute;top:calc(env(safe-area-inset-top,0px) + 8px);z-index:6;display:none;gap:6px;align-items:flex-start}
+  .hud.on{display:flex}
+  #hudL{left:8px;flex-direction:column}
+  #hudR{right:8px}
+  .pill{background:rgba(6,32,42,.48);color:#fff;border:1px solid rgba(255,255,255,.32);
+    border-radius:999px;padding:4px 11px;font-size:13px;font-weight:700;letter-spacing:.02em;
+    text-shadow:0 1px 2px rgba(0,0,0,.35);backdrop-filter:blur(3px);white-space:nowrap}
+  .iconbtn{width:40px;height:40px;border-radius:50%;border:1px solid rgba(255,255,255,.45);
+    background:rgba(6,32,42,.48);color:#fff;font-size:17px;font-weight:800;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;backdrop-filter:blur(3px)}
+  .iconbtn:active{transform:scale(.93)}
+
+  /* ---------- board ---------- */
+  #boardWrap{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;
+    justify-content:center;padding:64px 6px 92px}
+  #boardWrap.on{display:flex}
+  #board{display:grid;gap:2px;padding:6px;border-radius:14px;
+    background:rgba(4,26,34,.55);box-shadow:0 14px 40px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.25)}
+  .cell{border:none;padding:0;margin:0;cursor:pointer;border-radius:18%;
+    display:flex;align-items:center;justify-content:center;font-weight:900;line-height:1;
+    font-family:inherit;touch-action:none;-webkit-touch-callout:none}
+  .cell.closed{background:linear-gradient(160deg,#2ec4a6,#178a74);color:#fff;
+    box-shadow:inset 0 2px 0 rgba(255,255,255,.45),inset 0 -2px 0 rgba(0,0,0,.22)}
+  .cell.closed.alt{background:linear-gradient(160deg,#25b294,#127c66)}
+  .cell.closed:active{filter:brightness(1.18)}
+  .cell.open{background:#e8f4ec;box-shadow:inset 0 1px 3px rgba(20,70,60,.25);cursor:default}
+  .cell.open.alt{background:#dcefdf}
+  .cell.trap{background:#f6d9d4;color:#8c2b1d}
+  .cell.boom{background:linear-gradient(160deg,#ff7a5c,#d63a22);color:#fff}
+  .cell.wrongflag{background:#f6d9d4;color:#8c2b1d;text-decoration:line-through}
+  .n1{color:#1479c9}.n2{color:#1d9e57}.n3{color:#e2483d}.n4{color:#6d3fe0}
+  .n5{color:#c26a00}.n6{color:#0e8f8f}.n7{color:#333}.n8{color:#777}
+  body.theme-cave .cell.closed{background:linear-gradient(160deg,#8a6ff0,#5b3fc4)}
+  body.theme-cave .cell.closed.alt{background:linear-gradient(160deg,#7a5fe0,#4e34ad)}
+  body.theme-cave .cell.open{background:#ece8fb}body.theme-cave .cell.open.alt{background:#e0d9f7}
+  body.theme-vault .cell.closed{background:linear-gradient(160deg,#e0a63c,#b87a14)}
+  body.theme-vault .cell.closed.alt{background:linear-gradient(160deg,#d1982e,#a56c0e)}
+  body.theme-vault .cell.open{background:#faf0da}body.theme-vault .cell.open.alt{background:#f4e4c4}
+  body.theme-daily .cell.closed{background:linear-gradient(160deg,#f2799e,#cf3f74)}
+  body.theme-daily .cell.closed.alt{background:linear-gradient(160deg,#e56a90,#bc3466)}
+  body.theme-daily .cell.open{background:#fce9f0}body.theme-daily .cell.open.alt{background:#f8dbe6}
+
+  /* ---------- mode toggle (bottom bar, outside the board) ---------- */
+  #modeBar{position:absolute;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);
+    z-index:6;display:none;justify-content:center;gap:0}
+  #modeBar.on{display:flex}
+  .seg{display:flex;background:rgba(6,32,42,.55);border:1px solid rgba(255,255,255,.35);
+    border-radius:999px;padding:4px;backdrop-filter:blur(3px)}
+  .seg button{border:none;cursor:pointer;background:transparent;color:#d7f2ea;font-family:inherit;
+    font-size:16px;font-weight:900;padding:10px 26px;border-radius:999px}
+  .seg button.sel{background:linear-gradient(180deg,#ffb03a,#ff7a1a);color:#fff;
+    box-shadow:0 4px 14px rgba(255,122,26,.5)}
+
+  /* ---------- overlay screens ---------- */
+  .screen{position:absolute;inset:0;z-index:10;display:none;flex-direction:column;align-items:center;
+    justify-content:center;padding:18px;text-align:center}
+  .screen.on{display:flex}
+  .scrim{background:rgba(4,26,34,.5)}
+  .card{background:linear-gradient(180deg,rgba(255,255,255,.97),rgba(230,248,242,.97));
+    border-radius:26px;padding:24px 22px;max-width:420px;width:100%;
+    box-shadow:0 18px 50px rgba(0,20,30,.5),inset 0 1px 0 #fff;max-height:94%;overflow-y:auto}
+  .badge{display:inline-flex;align-items:center;gap:9px;background:linear-gradient(180deg,#ff5d73,#e62e4d);
+    color:#fff;font-weight:900;letter-spacing:.14em;font-size:15px;padding:8px 18px 8px 12px;border-radius:999px;
+    box-shadow:0 6px 18px rgba(230,46,77,.45),inset 0 1px 0 rgba(255,255,255,.55)}
+  .badge svg{width:26px;height:26px;flex:none}
+  .tagline{margin-top:10px;font-weight:800;font-size:16px;color:#12303c}
+  .subtitle{margin-top:3px;font-size:11px;font-weight:800;letter-spacing:.34em;color:#4d7d84}
+  h1.title{margin:12px 0 2px;font-size:52px;line-height:1.02;font-weight:900;letter-spacing:.01em;
+    background:linear-gradient(180deg,#19b8a6 15%,#0e7d8c 55%,#0a5468);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    filter:drop-shadow(0 2px 0 rgba(255,255,255,.75))}
+  h2{margin:4px 0 10px;font-size:30px;font-weight:900;color:#0a5468}
+  p{margin:8px 0;font-size:16px;line-height:1.45;color:#2c525e}
+  .btn{display:block;width:100%;max-width:320px;margin:10px auto 0;padding:15px 20px;border:none;cursor:pointer;
+    border-radius:999px;font-size:19px;font-weight:900;letter-spacing:.02em;color:#fff;font-family:inherit;
+    background:linear-gradient(180deg,#ffb03a,#ff7a1a);
+    box-shadow:0 8px 20px rgba(255,122,26,.45),inset 0 2px 0 rgba(255,255,255,.6),inset 0 -3px 0 rgba(0,0,0,.15)}
+  .btn:active{transform:translateY(2px) scale(.99)}
+  .btn.teal{background:linear-gradient(180deg,#2ec4a6,#128a74);box-shadow:0 8px 20px rgba(18,138,116,.45),inset 0 2px 0 rgba(255,255,255,.6),inset 0 -3px 0 rgba(0,0,0,.15)}
+  .btn.pink{background:linear-gradient(180deg,#f2799e,#cf3f74);box-shadow:0 8px 20px rgba(207,63,116,.45),inset 0 2px 0 rgba(255,255,255,.6),inset 0 -3px 0 rgba(0,0,0,.15)}
+  .btn.purple{background:linear-gradient(180deg,#9a6bff,#6d3fe0);box-shadow:0 8px 20px rgba(109,63,224,.45),inset 0 2px 0 rgba(255,255,255,.6),inset 0 -3px 0 rgba(0,0,0,.15)}
+  .btn.ghost{background:rgba(255,255,255,.85);color:#0e7d8c;box-shadow:0 4px 14px rgba(10,60,70,.18),inset 0 0 0 2px #bfe6dd}
+  .btn.small{font-size:16px;padding:12px 16px}
+  .rowbtns{display:flex;gap:10px;justify-content:center;margin-top:14px}
+  .rowbtns .iconbtn{background:rgba(255,255,255,.9);color:#0e7d8c;border-color:#bfe6dd;box-shadow:0 4px 12px rgba(10,60,70,.15)}
+  .bestline{font-size:14px;font-weight:700;color:#4d7d84;margin-top:12px;line-height:1.5}
+  .stars{font-size:46px;letter-spacing:6px;color:#d7e8e2;line-height:1.1}
+  .stars .lit{color:#ffb400;text-shadow:0 3px 10px rgba(255,180,0,.55)}
+  .statgrid{display:flex;gap:10px;justify-content:center;margin:14px 0 4px;flex-wrap:wrap}
+  .stat{background:#eaf7f1;border:1px solid #cdeadd;border-radius:16px;padding:10px 14px;min-width:84px}
+  .stat b{display:block;font-size:22px;color:#0a5468}
+  .stat span{font-size:11px;font-weight:800;letter-spacing:.08em;color:#4d7d84;text-transform:uppercase}
+  .themehead{margin:16px 0 8px;font-size:13px;font-weight:900;letter-spacing:.22em;color:#0e7d8c;text-transform:uppercase}
+  .themehead:first-of-type{margin-top:4px}
+  .grid{display:grid;grid-template-columns:repeat(5,1fr);gap:9px}
+  .lvl{border:none;cursor:pointer;border-radius:16px;padding:10px 2px 8px;color:#fff;font-weight:900;font-family:inherit;
+    background:linear-gradient(180deg,#2ec4a6,#128a74);
+    box-shadow:0 5px 14px rgba(18,138,116,.4),inset 0 2px 0 rgba(255,255,255,.55)}
+  .lvl:active{transform:scale(.95)}
+  .lvl .n{font-size:20px;display:block}
+  .lvl .s{font-size:11px;letter-spacing:1px;color:#ffe9a8;display:block;min-height:14px}
+  .lvl .t{font-size:10px;font-weight:700;opacity:.92;display:block}
+  .lvl.locked{background:linear-gradient(180deg,#b9cdc9,#8fa9a4);box-shadow:none;cursor:default}
+  .lvl.locked .s{color:#e8f4f1}
+  .lvl.cave{background:linear-gradient(180deg,#8a6ff0,#5b3fc4)}
+  .lvl.vault{background:linear-gradient(180deg,#e0a63c,#b87a14)}
+  .how{text-align:left;font-size:16px;line-height:1.55;color:#2c525e}
+  .how li{margin:7px 0}
+  .how ul{padding-left:22px;margin:6px 0}
+  .credit{margin-top:14px;font-size:13px;font-weight:700;color:#4d7d84}
+</style>
+</head>
+<body>
+<div id="game">
+  <div class="gemfield" id="gemfield"></div>
+
+  <div class="hud" id="hudL">
+    <div class="pill" id="hudLevel">Level 1</div>
+    <div class="pill" id="hudTraps">🚩 0</div>
+    <div class="pill" id="hudTime">⏱ 0:00</div>
+  </div>
+  <div class="hud" id="hudR">
+    <button class="iconbtn" id="muteBtn" aria-label="Sound on or off">♪</button>
+    <button class="iconbtn" id="pauseBtn" aria-label="Pause">❚❚</button>
+  </div>
+
+  <div id="boardWrap"><div id="board"></div></div>
+
+  <div id="modeBar">
+    <div class="seg">
+      <button id="digBtn" class="sel">⛏️ Dig</button>
+      <button id="flagBtn">🚩 Flag</button>
+    </div>
+  </div>
+
+  <!-- MENU -->
+  <div class="screen on" id="menuScr">
+    <div class="card">
+      <div class="badge">
+        <svg viewBox="0 0 40 40" aria-hidden="true"><rect x="6" y="9" width="28" height="20" rx="4" fill="#fff"/><rect x="6" y="9" width="28" height="6" rx="3" fill="#ffd3dc"/><circle cx="29.5" cy="12" r="1.8" fill="#e62e4d"/><line x1="5" y1="35" x2="35" y2="5" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>
+        NOPOP
+      </div>
+      <div class="tagline">No ads. No popups. Just play.</div>
+      <div class="subtitle">AD-FREE GAMES AND APPS</div>
+      <h1 class="title">Gem<br>Sweep</h1>
+      <p>Dig up every safe tile and collect the gems — but flag the hidden traps before you step on one! Numbers tell you how many traps touch that tile.</p>
+      <button class="btn" id="playBtn">▶&nbsp; Play</button>
+      <button class="btn teal" id="levelsBtn">Levels</button>
+      <button class="btn pink" id="dailyBtn">💎&nbsp; Daily Board</button>
+      <button class="btn purple" id="freeBtn">Free Play</button>
+      <button class="btn ghost small" id="howBtn">How to play</button>
+      <div class="rowbtns"><button class="iconbtn" id="menuMuteBtn" aria-label="Sound on or off">♪</button></div>
+      <div class="bestline" id="menuBest"></div>
+      <div class="credit">NoPop by Maximozzilla</div>
+    </div>
+  </div>
+
+  <!-- LEVEL SELECT -->
+  <div class="screen scrim" id="levelsScr">
+    <div class="card">
+      <h2>Choose a level</h2>
+      <div id="levelGrid"></div>
+      <button class="btn ghost small" id="levelsBackBtn">← Back</button>
+    </div>
+  </div>
+
+  <!-- FREE PLAY -->
+  <div class="screen scrim" id="freeScr">
+    <div class="card">
+      <h2>Free play</h2>
+      <p>Pick a board size. Your best times are saved.</p>
+      <button class="btn teal" data-free="easy">🌱 Easy · 8×10 · 10 traps</button>
+      <button class="btn purple" data-free="medium">🔮 Medium · 10×14 · 24 traps</button>
+      <button class="btn" data-free="hard">👑 Hard · 12×18 · 40 traps</button>
+      <div class="bestline" id="freeBest"></div>
+      <button class="btn ghost small" id="freeBackBtn">← Back</button>
+    </div>
+  </div>
+
+  <!-- HOW TO PLAY -->
+  <div class="screen scrim" id="howScr">
+    <div class="card">
+      <h2>How to play</h2>
+      <div class="how"><ul>
+        <li><b>Tap</b> a tile to dig it up. Your first dig is always safe.</li>
+        <li>A number shows how many <b>traps</b> touch that tile, counting diagonals. Blank tiles clear their neighbours automatically.</li>
+        <li>Think a tile hides a trap? <b>Long-press</b> it to plant a 🚩 flag — or switch to <b>🚩 Flag</b> mode at the bottom and tap. Long-press or tap again to remove a flag.</li>
+        <li>Tap a number whose flags are all placed to dig the rest of its neighbours at once.</li>
+        <li>Dig up <b>every safe tile</b> to win. Step on a trap and the board ends — just tap Retry, no lives lost.</li>
+        <li>Finish fast with no wrong flags for ★★★. The <b>Daily Board</b> is the same puzzle for everyone each day — keep your streak alive!</li>
+      </ul></div>
+      <button class="btn ghost small" id="howBackBtn">← Back</button>
+    </div>
+  </div>
+
+  <!-- PAUSE -->
+  <div class="screen scrim" id="pauseScr">
+    <div class="card">
+      <h2>Paused</h2>
+      <p id="pauseInfo"></p>
+      <button class="btn" id="resumeBtn">▶&nbsp; Resume</button>
+      <button class="btn teal" id="restartBtn">↻&nbsp; Restart board</button>
+      <button class="btn ghost small" id="quitBtn">← Menu</button>
+    </div>
+  </div>
+
+  <!-- RESULT (only after the board ends) -->
+  <div class="screen scrim" id="resultScr">
+    <div class="card">
+      <h2 id="resultTitle">Board cleared!</h2>
+      <div class="stars" id="resultStars"></div>
+      <p id="resultText"></p>
+      <div class="statgrid" id="resultStats"></div>
+      <button class="btn" id="nextBtn">Next ▶</button>
+      <button class="btn teal" id="retryBtn">↻&nbsp; Play again</button>
+      <button class="btn ghost small" id="resultMenuBtn">← Menu</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/*LOGIC-START*/
+/* Pure game logic — no DOM. Also exercised by a Node test harness. */
+function mulberry32(seed){
+  var a = seed >>> 0;
+  return function(){
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    var t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function hashStr(s){
+  var h = 2166136261;
+  for (var i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+/* 15 levels: 5 meadow (easy), 5 crystal cave (medium), 5 deep vault (hard). */
+var LEVELS = [
+  {cols:8,  rows:10, traps:8,  par:100, theme:"meadow", group:"🌱 Gem Meadow"},
+  {cols:8,  rows:10, traps:10, par:110, theme:"meadow", group:"🌱 Gem Meadow"},
+  {cols:8,  rows:10, traps:12, par:120, theme:"meadow", group:"🌱 Gem Meadow"},
+  {cols:8,  rows:10, traps:14, par:130, theme:"meadow", group:"🌱 Gem Meadow"},
+  {cols:8,  rows:10, traps:16, par:145, theme:"meadow", group:"🌱 Gem Meadow"},
+  {cols:10, rows:14, traps:18, par:200, theme:"cave",   group:"🔮 Crystal Cave"},
+  {cols:10, rows:14, traps:21, par:215, theme:"cave",   group:"🔮 Crystal Cave"},
+  {cols:10, rows:14, traps:24, par:230, theme:"cave",   group:"🔮 Crystal Cave"},
+  {cols:10, rows:14, traps:27, par:250, theme:"cave",   group:"🔮 Crystal Cave"},
+  {cols:10, rows:14, traps:30, par:270, theme:"cave",   group:"🔮 Crystal Cave"},
+  {cols:12, rows:18, traps:34, par:360, theme:"vault",  group:"👑 Deep Vault"},
+  {cols:12, rows:18, traps:38, par:385, theme:"vault",  group:"👑 Deep Vault"},
+  {cols:12, rows:18, traps:42, par:410, theme:"vault",  group:"👑 Deep Vault"},
+  {cols:12, rows:18, traps:46, par:440, theme:"vault",  group:"👑 Deep Vault"},
+  {cols:12, rows:18, traps:50, par:470, theme:"vault",  group:"👑 Deep Vault"}
+];
+var FREE_SIZES = {
+  easy:   {label:"Easy",   cols:8,  rows:10, traps:10, par:120, theme:"meadow"},
+  medium: {label:"Medium", cols:10, rows:14, traps:24, par:240, theme:"cave"},
+  hard:   {label:"Hard",   cols:12, rows:18, traps:40, par:420, theme:"vault"}
+};
+function dailySeed(dateStr){ return hashStr("nopop-gem-sweep-daily:" + dateStr); }
+function dailyConfig(dateStr){
+  return {cols:10, rows:14, traps:24, par:240, theme:"daily", seed:dailySeed(dateStr), date:dateStr};
+}
+function neighborIdx(idx, cols, rows){
+  var x = idx % cols, y = Math.floor(idx / cols), out = [];
+  for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++){
+    if (!dx && !dy) continue;
+    var nx = x + dx, ny = y + dy;
+    if (nx >= 0 && nx < cols && ny >= 0 && ny < rows) out.push(ny * cols + nx);
+  }
+  return out;
+}
+function createBoard(cols, rows, traps, seed){
+  var cells = [];
+  for (var i = 0; i < cols * rows; i++) cells.push({trap:false, open:false, flag:false, n:0});
+  return {cols:cols, rows:rows, traps:traps, seed:(seed >>> 0), cells:cells,
+          started:false, over:false, won:false, opened:0, flags:0, exploded:-1};
+}
+function placeTraps(st, safeIdx){
+  var rng = mulberry32(st.seed);
+  var safe = {}; safe[safeIdx] = true;
+  neighborIdx(safeIdx, st.cols, st.rows).forEach(function(i){ safe[i] = true; });
+  var pool = [];
+  for (var i = 0; i < st.cells.length; i++) if (!safe[i]) pool.push(i);
+  if (pool.length < st.traps){ /* tiny board fallback: only the tapped cell is safe */
+    pool = [];
+    for (var j = 0; j < st.cells.length; j++) if (j !== safeIdx) pool.push(j);
+  }
+  for (var k = pool.length - 1; k > 0; k--){
+    var r = Math.floor(rng() * (k + 1)), tmp = pool[k]; pool[k] = pool[r]; pool[r] = tmp;
+  }
+  for (var t = 0; t < st.traps && t < pool.length; t++) st.cells[pool[t]].trap = true;
+  for (var c = 0; c < st.cells.length; c++){
+    var cnt = 0, ns = neighborIdx(c, st.cols, st.rows);
+    for (var m = 0; m < ns.length; m++) if (st.cells[ns[m]].trap) cnt++;
+    st.cells[c].n = cnt;
+  }
+  st.started = true;
+}
+function revealCell(st, idx, newly){
+  var cell = st.cells[idx];
+  if (cell.open || cell.flag) return;
+  cell.open = true; st.opened++; newly.push(idx);
+  if (cell.n === 0){
+    var ns = neighborIdx(idx, st.cols, st.rows);
+    for (var i = 0; i < ns.length; i++) revealCell(st, ns[i], newly);
+  }
+}
+function dig(st, idx){
+  if (st.over) return {type:"noop", newly:[]};
+  var cell = st.cells[idx];
+  if (cell.open || cell.flag) return {type:"noop", newly:[]};
+  if (!st.started) placeTraps(st, idx);
+  if (cell.trap){
+    st.over = true; st.won = false; st.exploded = idx;
+    return {type:"lose", newly:[]};
+  }
+  var newly = [];
+  revealCell(st, idx, newly);
+  if (st.opened >= st.cells.length - st.traps){
+    st.over = true; st.won = true;
+    return {type:"win", newly:newly};
+  }
+  return {type:"open", newly:newly};
+}
+function chord(st, idx){
+  if (st.over || !st.started) return {type:"noop", newly:[]};
+  var cell = st.cells[idx];
+  if (!cell.open || cell.n === 0) return {type:"noop", newly:[]};
+  var ns = neighborIdx(idx, st.cols, st.rows), flags = 0, targets = [];
+  ns.forEach(function(i){
+    if (st.cells[i].flag) flags++;
+    else if (!st.cells[i].open) targets.push(i);
+  });
+  if (flags !== cell.n || !targets.length) return {type:"noop", newly:[]};
+  var newly = [];
+  for (var t = 0; t < targets.length; t++){
+    var r = dig(st, targets[t]);
+    newly = newly.concat(r.newly);
+    if (r.type === "lose") return {type:"lose", newly:newly};
+    if (r.type === "win") return {type:"win", newly:newly};
+  }
+  return {type:"open", newly:newly};
+}
+function toggleFlag(st, idx){
+  if (st.over) return false;
+  var cell = st.cells[idx];
+  if (cell.open) return false;
+  cell.flag = !cell.flag;
+  st.flags += cell.flag ? 1 : -1;
+  return true;
+}
+function wrongFlags(st){
+  var w = 0;
+  st.cells.forEach(function(c){ if (c.flag && !c.trap) w++; });
+  return w;
+}
+function trapsLeft(st){ return st.traps - st.flags; }
+function starsFor(timeSec, par, wrong){
+  var s = 1;
+  if (timeSec <= par) s = 2;
+  if (timeSec <= par * 0.65 && wrong === 0) s = 3;
+  return s;
+}
+function fmtTime(sec){
+  sec = Math.max(0, Math.floor(sec));
+  var m = Math.floor(sec / 60), s = sec % 60;
+  return m + ":" + (s < 10 ? "0" : "") + s;
+}
+/*LOGIC-END*/
+
+/* ---------------- persistence ---------------- */
+var SAVE_KEY = "nopop-gem-sweep-v1";
+var save = {unlocked:1, stars:{}, best:{}, freeBest:{}, muted:false,
+            daily:{date:"", won:false, best:0, streak:0, lastWin:""}};
+try {
+  var raw = localStorage.getItem(SAVE_KEY);
+  if (raw){ var p = JSON.parse(raw); for (var k in p) save[k] = p[k]; }
+} catch(e){}
+function persist(){ try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch(e){} }
+
+/* ---------------- sound + haptics ---------------- */
+var audioCtx = null;
+function beep(freq, dur, type, vol, delay){
+  if (save.muted) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    var t = audioCtx.currentTime + (delay || 0);
+    var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type || "sine"; o.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(vol || 0.12, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(t); o.stop(t + dur + 0.02);
+  } catch(e){}
+}
+function buzz(ms){ try { if (navigator.vibrate) navigator.vibrate(ms); } catch(e){} }
+var sfx = {
+  dig:  function(n){ beep(420 + Math.min(n, 40) * 8, 0.09, "triangle", 0.10); },
+  flag: function(){ beep(760, 0.08, "square", 0.05); },
+  unflag:function(){ beep(520, 0.07, "square", 0.04); },
+  win:  function(){ [523,659,784,1047].forEach(function(f,i){ beep(f,0.22,"triangle",0.13,i*0.11); }); },
+  lose: function(){ beep(160,0.45,"sawtooth",0.12); beep(90,0.6,"sawtooth",0.10,0.08); },
+  tap:  function(){ beep(600,0.05,"sine",0.06); }
+};
+
+/* ---------------- UI state ---------------- */
+var $ = function(id){ return document.getElementById(id); };
+var screens = ["menuScr","levelsScr","freeScr","howScr","pauseScr","resultScr"];
+function show(id){
+  screens.forEach(function(s){ $(s).classList.toggle("on", s === id); });
+}
+function hideScreens(){ screens.forEach(function(s){ $(s).classList.remove("on"); }); }
+
+var game = null; /* {mode:'level'|'daily'|'free', level, freeKey, cfg, st, flagMode, t0, elapsed, timer, paused, dateStr} */
+
+function todayStr(){
+  var d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+}
+function yesterdayStr(){
+  var d = new Date(); d.setDate(d.getDate() - 1);
+  return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+}
+
+function setMuteIcons(){
+  $("muteBtn").textContent = save.muted ? "✕" : "♪";
+  $("menuMuteBtn").textContent = save.muted ? "✕" : "♪";
+}
+function toggleMute(){ save.muted = !save.muted; persist(); setMuteIcons(); if (!save.muted) sfx.tap(); }
+
+function menuSummary(){
+  var totalStars = 0;
+  for (var k in save.stars) totalStars += save.stars[k];
+  var lines = [];
+  if (totalStars > 0 || save.unlocked > 1)
+    lines.push("⭐ " + totalStars + " / " + (LEVELS.length * 3) + " stars · Level " +
+               Math.min(save.unlocked, LEVELS.length) + " unlocked");
+  var d = save.daily;
+  if (d.streak > 0) lines.push("💎 Daily streak: " + d.streak + (d.streak === 1 ? " day" : " days") +
+    (d.date === todayStr() && d.won ? " · today's board done ✓" : ""));
+  $("menuBest").innerHTML = lines.join("<br>");
+  $("playBtn").innerHTML = save.unlocked > 1 ? "▶&nbsp; Continue · Level " + Math.min(save.unlocked, LEVELS.length)
+                                             : "▶&nbsp; Play";
+  $("dailyBtn").innerHTML = (d.date === todayStr() && d.won)
+    ? "💎&nbsp; Daily Board ✓ done" : "💎&nbsp; Daily Board";
+}
+
+function buildLevelGrid(){
+  var html = "", lastGroup = "";
+  LEVELS.forEach(function(lv, i){
+    if (lv.group !== lastGroup){ html += '<div class="themehead">' + lv.group + "</div><div class=\"grid\">"; lastGroup = lv.group; }
+    var locked = (i + 1) > save.unlocked;
+    var st = save.stars[i] || 0;
+    var starStr = locked ? "🔒" : ("★★★".slice(0, st) + "☆☆☆".slice(0, 3 - st));
+    var best = save.best[i] ? "⏱ " + fmtTime(save.best[i]) : lv.cols + "×" + lv.rows;
+    html += '<button class="lvl ' + lv.theme + (locked ? " locked" : "") + '" data-lvl="' + i + '">' +
+            '<span class="n">' + (i + 1) + '</span><span class="s">' + starStr +
+            '</span><span class="t">' + best + "</span></button>";
+    if ((i + 1) % 5 === 0) html += "</div>";
+  });
+  $("levelGrid").innerHTML = html;
+  Array.prototype.forEach.call(document.querySelectorAll("[data-lvl]"), function(b){
+    b.addEventListener("click", function(){
+      var i = parseInt(b.getAttribute("data-lvl"), 10);
+      if (i + 1 > save.unlocked){ buzz(30); return; }
+      sfx.tap(); startLevel(i);
+    });
+  });
+}
+
+function startLevel(i){
+  var lv = LEVELS[i];
+  startGame({mode:"level", level:i, cfg:lv, seed:(Math.random() * 4294967296) >>> 0,
+             title:"Level " + (i + 1)});
+}
+function startDaily(){
+  var ds = todayStr(), cfg = dailyConfig(ds);
+  startGame({mode:"daily", cfg:cfg, seed:cfg.seed, dateStr:ds, title:"💎 Daily"});
+}
+function startFree(key){
+  var cfg = FREE_SIZES[key];
+  startGame({mode:"free", freeKey:key, cfg:cfg, seed:(Math.random() * 4294967296) >>> 0,
+             title:"Free · " + cfg.label});
+}
+
+function startGame(opts){
+  stopTimer();
+  game = {mode:opts.mode, level:opts.level, freeKey:opts.freeKey, cfg:opts.cfg,
+          dateStr:opts.dateStr || "", title:opts.title,
+          st:createBoard(opts.cfg.cols, opts.cfg.rows, opts.cfg.traps, opts.seed),
+          flagMode:false, elapsed:0, t0:0, timer:null, paused:false, finished:false};
+  document.body.className = "theme-" + opts.cfg.theme;
+  hideScreens();
+  $("boardWrap").classList.add("on");
+  $("modeBar").classList.add("on");
+  $("hudL").classList.add("on");
+  $("hudR").classList.add("on");
+  setFlagMode(false);
+  renderBoard();
+  updateHud();
+}
+function quitToMenu(){
+  stopTimer(); game = null;
+  document.body.className = "";
+  $("boardWrap").classList.remove("on");
+  $("modeBar").classList.remove("on");
+  $("hudL").classList.remove("on");
+  $("hudR").classList.remove("on");
+  menuSummary();
+  show("menuScr");
+}
+
+function cellSize(){
+  var cfg = game.cfg;
+  var w = Math.min(window.innerWidth - 24, 520);
+  var h = window.innerHeight - 64 - 92 - 12;
+  var size = Math.floor(Math.min((w - (cfg.cols - 1) * 2 - 12) / cfg.cols,
+                                 (h - (cfg.rows - 1) * 2 - 12) / cfg.rows));
+  return Math.max(18, size);
+}
+function renderBoard(){
+  var st = game.st, size = cellSize(), board = $("board");
+  board.style.gridTemplateColumns = "repeat(" + st.cols + "," + size + "px)";
+  var html = "";
+  for (var i = 0; i < st.cells.length; i++){
+    var x = i % st.cols, y = Math.floor(i / st.cols);
+    html += '<button class="cell closed' + (((x + y) % 2) ? " alt" : "") +
+            '" data-i="' + i + '" style="width:' + size + "px;height:" + size +
+            "px;font-size:" + Math.round(size * 0.52) + 'px" aria-label="tile"></button>';
+  }
+  board.innerHTML = html;
+  Array.prototype.forEach.call(board.children, function(el){
+    attachCell(el, parseInt(el.getAttribute("data-i"), 10));
+  });
+}
+function paintCell(i){
+  var st = game.st, cell = st.cells[i], el = $("board").children[i];
+  if (!el) return;
+  var x = i % st.cols, y = Math.floor(i / st.cols), alt = ((x + y) % 2) ? " alt" : "";
+  el.className = "cell";
+  el.textContent = "";
+  if (st.over && cell.trap && !cell.flag){
+    el.className += (i === st.exploded ? " boom" : " trap");
+    el.textContent = i === st.exploded ? "💥" : "✹";
+  } else if (st.over && cell.flag && !cell.trap){
+    el.className += " wrongflag"; el.textContent = "🚩";
+  } else if (cell.flag){
+    el.className += " closed" + alt; el.textContent = "🚩";
+  } else if (cell.open){
+    el.className += " open" + alt;
+    if (cell.n > 0){ el.classList.add("n" + cell.n); el.textContent = cell.n; }
+  } else {
+    el.className += " closed" + alt;
+  }
+}
+function paintAll(){ for (var i = 0; i < game.st.cells.length; i++) paintCell(i); }
+
+function updateHud(){
+  $("hudLevel").textContent = game.title;
+  $("hudTraps").textContent = "🚩 " + trapsLeft(game.st) + " left";
+  $("hudTime").textContent = "⏱ " + fmtTime(game.elapsed);
+}
+function startTimer(){
+  if (game.timer) return;
+  game.t0 = Date.now() - game.elapsed * 1000;
+  game.timer = setInterval(function(){
+    if (!game || game.paused) return;
+    game.elapsed = (Date.now() - game.t0) / 1000;
+    $("hudTime").textContent = "⏱ " + fmtTime(game.elapsed);
+  }, 250);
+}
+function stopTimer(){ if (game && game.timer){ clearInterval(game.timer); game.timer = null; } }
+
+function setFlagMode(on){
+  if (!game) return;
+  game.flagMode = on;
+  $("digBtn").classList.toggle("sel", !on);
+  $("flagBtn").classList.toggle("sel", on);
+}
+
+function doFlag(i){
+  if (toggleFlag(game.st, i)){
+    paintCell(i); updateHud();
+    if (game.st.cells[i].flag){ sfx.flag(); buzz(25); } else sfx.unflag();
+  }
+}
+function doDig(i){
+  var st = game.st;
+  var wasStarted = st.started;
+  var r = st.cells[i].open ? chord(st, i) : dig(st, i);
+  if (r.type === "noop") return;
+  if (!wasStarted) startTimer();
+  r.newly.forEach(paintCell);
+  updateHud();
+  if (r.type === "open"){ sfx.dig(r.newly.length); buzz(12); }
+  else finish(r.type === "win");
+}
+function finish(won){
+  game.finished = true;
+  stopTimer();
+  if (game.st.started) game.elapsed = Math.max(game.elapsed, 0);
+  var time = Math.round(game.elapsed), wrong = wrongFlags(game.st);
+  var stars = won ? starsFor(time, game.cfg.par, wrong) : 0;
+  if (won){
+    /* auto-flag remaining traps for the reveal */
+    game.st.cells.forEach(function(c){ if (c.trap) c.flag = true; });
+    game.st.flags = game.st.traps;
+    sfx.win(); buzz([40,60,40]);
+  } else { sfx.lose(); buzz(220); }
+  paintAll(); updateHud();
+
+  var isNewBest = false;
+  if (won){
+    if (game.mode === "level"){
+      var i = game.level;
+      if (stars > (save.stars[i] || 0)) save.stars[i] = stars;
+      if (!save.best[i] || time < save.best[i]){ save.best[i] = time; isNewBest = true; }
+      if (i + 2 > save.unlocked) save.unlocked = Math.min(i + 2, LEVELS.length);
+    } else if (game.mode === "free"){
+      if (!save.freeBest[game.freeKey] || time < save.freeBest[game.freeKey]){
+        save.freeBest[game.freeKey] = time; isNewBest = true;
+      }
+    } else if (game.mode === "daily"){
+      var d = save.daily;
+      if (d.date !== game.dateStr){ d.date = game.dateStr; d.won = false; d.best = 0; }
+      if (!d.won){
+        d.won = true;
+        d.streak = (d.lastWin === yesterdayStr()) ? d.streak + 1 : 1;
+        d.lastWin = game.dateStr;
+      }
+      if (!d.best || time < d.best){ d.best = time; isNewBest = true; }
+    }
+    persist();
+  }
+
+  setTimeout(function(){
+    if (!game) return;
+    $("resultTitle").textContent = won ? "💎 Board cleared!" : "💥 Trap sprung!";
+    $("resultStars").innerHTML = won
+      ? [1,2,3].map(function(s){ return '<span class="' + (s <= stars ? "lit" : "") + '">★</span>'; }).join("")
+      : "";
+    var msg;
+    if (won){
+      msg = wrong === 0 ? "Every trap flagged perfectly. The gems are yours!"
+                        : "You cleared the board with " + wrong + " wrong flag" + (wrong === 1 ? "" : "s") + ".";
+      if (game.mode === "daily") msg += " Daily streak: " + save.daily.streak + " day" + (save.daily.streak === 1 ? "" : "s") + ". Come back tomorrow for a new board!";
+    } else {
+      msg = "That tile hid a trap. The flags you placed correctly stayed put — study the numbers and try again!";
+    }
+    $("resultText").textContent = msg;
+    var stats = '<div class="stat"><b>' + fmtTime(time) + '</b><span>Time</span></div>' +
+                '<div class="stat"><b>' + game.cfg.traps + '</b><span>Traps</span></div>' +
+                '<div class="stat"><b>' + wrong + '</b><span>Wrong flags</span></div>';
+    if (won && isNewBest) stats += '<div class="stat"><b>🏆</b><span>New best!</span></div>';
+    $("resultStats").innerHTML = stats;
+    var next = $("nextBtn");
+    if (won && game.mode === "level" && game.level + 1 < LEVELS.length){
+      next.style.display = ""; next.textContent = "Next level ▶";
+    } else if (won && game.mode === "level"){
+      next.style.display = ""; next.textContent = "🏆 All levels cleared!";
+    } else next.style.display = "none";
+    show("resultScr");
+  }, won ? 650 : 900);
+}
+
+/* touch handling: tap = dig (or flag in flag mode), long-press = flag */
+function attachCell(el, i){
+  var pressTimer = null, longPressed = false, startX = 0, startY = 0;
+  el.addEventListener("pointerdown", function(e){
+    e.preventDefault();
+    if (!game || game.paused || game.finished) return;
+    longPressed = false; startX = e.clientX; startY = e.clientY;
+    pressTimer = setTimeout(function(){
+      longPressed = true;
+      doFlag(i);
+    }, 350);
+  });
+  el.addEventListener("pointermove", function(e){
+    if (pressTimer && (Math.abs(e.clientX - startX) > 14 || Math.abs(e.clientY - startY) > 14)){
+      clearTimeout(pressTimer); pressTimer = null;
+    }
+  });
+  el.addEventListener("pointerup", function(e){
+    e.preventDefault();
+    if (pressTimer){ clearTimeout(pressTimer); pressTimer = null; }
+    if (!game || game.paused || game.finished || longPressed) return;
+    if (game.flagMode) doFlag(i); else doDig(i);
+  });
+  el.addEventListener("pointercancel", function(){
+    if (pressTimer){ clearTimeout(pressTimer); pressTimer = null; }
+  });
+  el.addEventListener("contextmenu", function(e){ e.preventDefault(); });
+}
+document.addEventListener("contextmenu", function(e){ e.preventDefault(); });
+window.addEventListener("resize", function(){ if (game && !game.finished){ renderBoard(); paintAll(); } });
+
+/* ---------------- wiring ---------------- */
+$("playBtn").addEventListener("click", function(){ sfx.tap(); startLevel(Math.min(save.unlocked, LEVELS.length) - 1); });
+$("levelsBtn").addEventListener("click", function(){ sfx.tap(); buildLevelGrid(); show("levelsScr"); });
+$("levelsBackBtn").addEventListener("click", function(){ sfx.tap(); menuSummary(); show("menuScr"); });
+$("dailyBtn").addEventListener("click", function(){ sfx.tap(); startDaily(); });
+$("freeBtn").addEventListener("click", function(){
+  sfx.tap();
+  var parts = [];
+  ["easy","medium","hard"].forEach(function(k){
+    if (save.freeBest[k]) parts.push(FREE_SIZES[k].label + " best ⏱ " + fmtTime(save.freeBest[k]));
+  });
+  $("freeBest").textContent = parts.join(" · ");
+  show("freeScr");
+});
+$("freeBackBtn").addEventListener("click", function(){ sfx.tap(); show("menuScr"); });
+Array.prototype.forEach.call(document.querySelectorAll("[data-free]"), function(b){
+  b.addEventListener("click", function(){ sfx.tap(); startFree(b.getAttribute("data-free")); });
+});
+$("howBtn").addEventListener("click", function(){ sfx.tap(); show("howScr"); });
+$("howBackBtn").addEventListener("click", function(){ sfx.tap(); show("menuScr"); });
+$("muteBtn").addEventListener("click", toggleMute);
+$("menuMuteBtn").addEventListener("click", toggleMute);
+$("digBtn").addEventListener("click", function(){ setFlagMode(false); sfx.tap(); });
+$("flagBtn").addEventListener("click", function(){ setFlagMode(true); sfx.tap(); buzz(15); });
+$("pauseBtn").addEventListener("click", function(){
+  if (!game || game.finished) return;
+  game.paused = true;
+  $("pauseInfo").textContent = game.title + " · ⏱ " + fmtTime(game.elapsed) +
+    " · 🚩 " + trapsLeft(game.st) + " traps left to flag";
+  show("pauseScr");
+});
+$("resumeBtn").addEventListener("click", function(){
+  game.paused = false;
+  if (game.st.started){ game.t0 = Date.now() - game.elapsed * 1000; }
+  hideScreens(); sfx.tap();
+});
+$("restartBtn").addEventListener("click", function(){
+  sfx.tap();
+  if (game.mode === "level") startLevel(game.level);
+  else if (game.mode === "daily") startDaily();
+  else startFree(game.freeKey);
+});
+$("quitBtn").addEventListener("click", function(){ sfx.tap(); quitToMenu(); });
+$("retryBtn").addEventListener("click", function(){
+  sfx.tap();
+  if (game.mode === "level") startLevel(game.level);
+  else if (game.mode === "daily") startDaily();
+  else startFree(game.freeKey);
+});
+$("nextBtn").addEventListener("click", function(){
+  sfx.tap();
+  if (game.mode === "level" && game.level + 1 < LEVELS.length) startLevel(game.level + 1);
+  else quitToMenu();
+});
+$("resultMenuBtn").addEventListener("click", function(){ sfx.tap(); quitToMenu(); });
+
+/* decorative background gems */
+(function(){
+  var gems = ["💎","🔷","✨","💠"], html = "";
+  for (var i = 0; i < 22; i++){
+    html += '<span style="left:' + (Math.random()*96) + "%;top:" + (Math.random()*96) +
+            "%;font-size:" + (14 + Math.random()*26) + "px;animation-delay:" +
+            (Math.random()*3) + 's">' + gems[i % gems.length] + "</span>";
+  }
+  $("gemfield").innerHTML = html;
+})();
+
+setMuteIcons();
+menuSummary();
+</script>
+</body>
+</html>
